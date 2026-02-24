@@ -6,7 +6,7 @@ Batch rename clips and timelines in the Media Pool (replace, add prefix/suffix, 
 
 ## What it does
 
-Apply to selected clips, current bin, or all clips. Operations: Find & Replace (case-sensitive option), Add Text (before/after + optional date), Remove characters (start/end), Custom name with sequential number (prefix/suffix options), Restore original filenames. Settings: include subfolders, skip timelines.
+Apply to selected clips, current bin, or all clips. **In-UI clip list**: sort by metadata (Clip Name, File Name, Duration, dates, etc.), apply sort (A→Z / Z→A), configure visible columns (⚙), move clips up/down to reorder before renaming. Operations: Find & Replace (case-sensitive option), Add Text (before/after + optional date), Remove characters (start/end), Custom name with sequential number (prefix/suffix options), Restore original filenames. Settings: include subfolders, skip timelines.
 
 ## Requirements
 

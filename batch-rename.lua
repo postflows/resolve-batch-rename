@@ -3,631 +3,758 @@
 -- Part of PostFlows toolkit for DaVinci Resolve
 -- https://github.com/postflows
 -- ================================================
-
--- Batch Renamer for DaVinci Resolve
--- Version: 2
+-- Version: 4
 -- Author: Sergey Knyazkov
--- Description: A tool for batch renaming clips and timelines in DaVinci Resolve Media Pool.
--- Based on the Batch Rename script for Premiere Pro by editingtools.io.
--- Features:
--- - Replace text in clip/timeline names
--- - Add text (prefix/suffix) with optional date
--- - Remove characters from start/end
--- - Restore original names from file names
--- - Settings for target clips/timelines
--- - Custom format with sequential numbering:
---   - If neither "As prefix" nor "As suffix" is checked, rename clips/timelines completely with custom name and sequential number.
---   - If "As prefix" or "As suffix" is checked, add custom name and number as prefix or suffix to original clip/timeline name, separated by "_".
--- - Option to skip timelines in renaming process
 
--- Resolve API Initialization
 resolve = Resolve()
 local projectManager = resolve:GetProjectManager()
-local project = projectManager:GetCurrentProject()
-local mediaPool = project:GetMediaPool()
+local project        = projectManager:GetCurrentProject()
+local mediaPool      = project:GetMediaPool()
 
--- Debug Mode (set to true for troubleshooting)
 local DEBUG_MODE = false
+function debugPrint(...) if DEBUG_MODE then print("[Debug]", ...) end end
 
--- Prints debug messages if DEBUG_MODE is enabled
-function debugPrint(...)
-    if DEBUG_MODE then
-        print("[Debug]", ...)
-    end
-end
-
+-- ================================================
+-- Styles
+-- ================================================
+local TEXT_COLOR    = "#ebebeb"
+local BORDER_COLOR  = "#3a6ea5"
 local PRIMARY_COLOR = "#c0c0c0"
-local BORDER_COLOR = "#3a6ea5"
-local TEXT_COLOR = "#ebebeb"
 
-local PRIMARY_ACTION_BUTTON_STYLE = [[
+local STYLE_BTN_PRIMARY = [[
     QPushButton {
-        border: 1px solid #2C6E49;
-        max-height: 35px;
-        border-radius: 14px;
-        background-color: #4C956C;
-        color: #FFFFFF;
-        min-height: 30px;
-        font-size: 16px;
-        font-weight: bold;
+        border: 1px solid #2C6E49; border-radius: 10px;
+        background-color: #4C956C; color: #FFFFFF;
+        min-height: 26px; max-height: 26px;
+        font-size: 13px; font-weight: bold; padding: 0 12px;
     }
-    QPushButton:hover {
-        border: 1px solid ]] .. PRIMARY_COLOR .. [[;
-        background-color: #61B15A;
-    }
-    QPushButton:pressed {
-        border: 2px solid ]] .. PRIMARY_COLOR .. [[;
-        background-color: #76C893;
-    }
+    QPushButton:hover   { background-color: #61B15A; }
+    QPushButton:pressed { background-color: #76C893; }
 ]]
-local SEC_ACTION_BUTTON_STYLE = [[
+local STYLE_BTN_OP = [[
     QPushButton {
-        border: 1px solid #2C6E49;
-        max-height: 55px;
-        border-radius: 24px;
-        background-color: #4C956C;
-        color: #FFFFFF;
-        min-height: 30px;
-        font-size: 16px;
-        font-weight: bold;
+        border: 1px solid #3a6ea5; border-radius: 8px;
+        background-color: #2a3f5f; color: #ebebeb;
+        min-height: 24px; max-height: 24px;
+        font-size: 12px; font-weight: bold; padding: 0 10px;
     }
-    QPushButton:hover {
-        border: 1px solid ]] .. PRIMARY_COLOR .. [[;
-        background-color: #61B15A;
-    }
-    QPushButton:pressed {
-        border: 2px solid ]] .. PRIMARY_COLOR .. [[;
-        background-color: #76C893;
-    }
+    QPushButton:hover   { background-color: #3a5a8a; }
+    QPushButton:checked { background-color: #3a6ea5; border: 1px solid #6aabff; color: #ffffff; }
 ]]
-local CHECKBOX_STYLE = [[
-    QCheckBox {
-        spacing: 12px;
-        color: ]] .. TEXT_COLOR .. [[;
+local STYLE_BTN_RESTORE = [[
+    QPushButton {
+        border: 1px solid #7a4a2a; border-radius: 8px;
+        background-color: #7a3f1f; color: #ebebeb;
+        min-height: 24px; max-height: 24px;
+        font-size: 12px; font-weight: bold; padding: 0 10px;
+    }
+    QPushButton:hover   { background-color: #9a5a30; }
+    QPushButton:pressed { background-color: #b07040; }
+]]
+local STYLE_BTN_MOVE = [[
+    QPushButton {
+        border: 1px solid #444; border-radius: 6px;
+        background-color: #333; color: #ebebeb;
+        min-height: 22px; max-height: 22px;
+        min-width: 30px; max-width: 30px;
+        font-size: 13px; font-weight: bold;
+    }
+    QPushButton:hover   { background-color: #555; }
+    QPushButton:pressed { background-color: #666; }
+]]
+local STYLE_BTN_ICON = [[
+    QPushButton {
+        border: 1px solid #444; border-radius: 6px;
+        background-color: #2a2a2a; color: #c0c0c0;
+        min-height: 26px; max-height: 26px;
+        min-width: 28px; max-width: 28px;
         font-size: 14px;
     }
-    QCheckBox::indicator {
-        width: 15px;
-        height: 15px;
-        border-radius: 4px;
-        border: 2px solid ]] .. BORDER_COLOR .. [[;
-    }
-    QCheckBox::indicator:checked {
-        background-color: ]] .. PRIMARY_COLOR .. [[;
-    }
+    QPushButton:hover   { background-color: #3a3a3a; border-color: #3a6ea5; }
+    QPushButton:pressed { background-color: #444; }
 ]]
-
-local COMBOBOX_STYLE = [[
+local STYLE_CHECKBOX = [[
+    QCheckBox { spacing: 8px; color: ]] .. TEXT_COLOR .. [[; font-size: 12px; }
+    QCheckBox::indicator { width: 13px; height: 13px; border-radius: 3px; border: 2px solid ]] .. BORDER_COLOR .. [[; }
+    QCheckBox::indicator:checked { background-color: ]] .. PRIMARY_COLOR .. [[; }
+]]
+local STYLE_COMBOBOX = [[
     QComboBox {
-        border: 1px solid ]] .. BORDER_COLOR .. [[;
-        border-radius: 5px;
-        padding: 8px;
-        background-color: #2A2A2A;
-        color: ]] .. TEXT_COLOR .. [[;
-        min-height: 20px;
-        max-height: 30px;
+        border: 1px solid ]] .. BORDER_COLOR .. [[; border-radius: 5px;
+        padding: 4px 8px; background-color: #2A2A2A; color: ]] .. TEXT_COLOR .. [[;
+        min-height: 22px; max-height: 26px; font-size: 12px;
+    }
+]]
+local STYLE_LABEL   = [[ QLabel { color: #c0c0c0; font-size: 12px; font-weight: bold; } ]]
+local STYLE_STATUS  = [[ QLabel { color: #909090; font-size: 11px; padding: 2px 0; } ]]
+local STYLE_SECTION = [[ QLabel { color: #aaaaaa; font-size: 11px; font-weight: bold; letter-spacing: 1px; } ]]
+local STYLE_TREE    = [[
+    QTreeWidget {
+        background-color: #1e1e1e; alternate-background-color: #242424;
+        color: #e0e0e0; font-size: 12px;
+        border: 1px solid #3a3a3a; border-radius: 4px;
+        selection-background-color: #3a6ea5; selection-color: #ffffff;
+    }
+    QTreeWidget::item { padding: 3px 2px; }
+    QHeaderView::section {
+        background-color: #2a2a2a; color: #c0c0c0;
+        font-size: 11px; font-weight: bold;
+        border: none; border-bottom: 1px solid #3a3a3a; padding: 4px 6px;
+    }
+]]
+local STYLE_LINE_EDIT = [[
+    QLineEdit {
+        background-color: #2a2a2a; border: 1px solid #3a6ea5; border-radius: 4px;
+        color: #ebebeb; font-size: 12px; padding: 3px 6px;
+        min-height: 20px; max-height: 26px;
     }
 ]]
 
-local STATUS_LABEL_STYLE = [[
-    QLabel {
-        color: #c0c0c0;
-        font-size: 13px;
-        font-weight: bold;
-        padding: 5px 0;
-    }
-]]
+-- ================================================
+-- Available metadata fields
+-- ================================================
+local ALL_META = {
+    { label = "Clip Name",    prop = "Clip Name"       },
+    { label = "File Name",    prop = "File Name"       },
+    { label = "File Path",    prop = "File Path"       },
+    { label = "Duration",     prop = "Duration"        },
+    { label = "Type",         prop = "Type"            },
+    { label = "Start TC",     prop = "Start TC"        },
+    { label = "End TC",       prop = "End TC"          },
+    { label = "FPS",          prop = "FPS"             },
+    { label = "Resolution",   prop = "Resolution"      },
+    { label = "Date Added",   prop = "Date Added"      },
+    { label = "Date Created", prop = "Date Created"    },
+    { label = "Date Modified",prop = "Date Modified"   },
+    { label = "Reel Name",    prop = "Reel Name"       },
+    { label = "Description",  prop = "Description"     },
+    { label = "Camera #",     prop = "Camera #"        },
+    { label = "Scene",        prop = "Scene"           },
+    { label = "Take",         prop = "Take"            },
+    { label = "Shot",         prop = "Shot"            },
+    { label = "Angle",        prop = "Angle"           },
+    { label = "Good Take",    prop = "Good Take"       },
+}
 
-local L_LABEL_STYLE = [[
-    QLabel {
-        color: #c0c0c0;
-        font-size: 14px;
-        font-weight: bold;
-        padding: 5px 0;
-        min-height: 20px;
-        max-height: 30px;
-    }
-]]
+-- Active column indices into ALL_META (column 0 = "#" always shown)
+local activeColumns = { 1, 2 }  -- default: Clip Name, File Name
 
-local L2_LABEL_STYLE = [[
-    QLabel {
-        color: #c0c0c0;
-        font-size: 12px;
-        font-weight: bold;
-        padding: 5px 0;
-    }
-]]
+-- ================================================
+-- State
+-- ================================================
+local stagingClips  = {}
+local originalNames = {}
+local activePanel   = nil
 
-local T_LABEL_STYLE = [[
-    QLabel {
-        color: #c0c0c0;
-        font-size: 16px;
-        font-weight: bold;
-        padding: 5px 0;
-    }
-]]
+local BASE_HEIGHT      = 480
+local PANEL_HEIGHT     = 135
+local COLLAPSED_HEIGHT = BASE_HEIGHT
 
--- Creates the main UI window
-local ui = fu.UIManager
+-- ================================================
+-- UI
+-- ================================================
+local ui   = fu.UIManager
 local disp = bmd.UIDispatcher(ui)
-
-local width, height = 475, 350
+local WIN_W = 600
 
 win = disp:AddWindow({
-    ID = 'BatchRenameWin',
+    ID = 'BRWin',
     WindowTitle = 'Batch Rename',
-    MinimumSize = {width, height},
+    MinimumSize = { WIN_W, COLLAPSED_HEIGHT },
 
     ui:VGroup{
         ID = 'root',
-        Weight = 1.0,
-        ui:TabBar{ Weight = 0.0, ID = "Tabs" },
+        Spacing = 6,
+        Weight = 1,
+
+        ui:HGroup{
+            Weight = 0, Spacing = 8,
+            ui:Label{ Text = "Apply to:", StyleSheet = STYLE_LABEL, Weight = 0 },
+            ui:ComboBox{ ID = "ApplyTo", StyleSheet = STYLE_COMBOBOX, Weight = 1 },
+            ui:CheckBox{ ID = "IncludeSubfolders", Text = "Subfolders", StyleSheet = STYLE_CHECKBOX, Weight = 0 },
+            ui:CheckBox{ ID = "SkipTimelines",     Text = "Skip TLs",  StyleSheet = STYLE_CHECKBOX, Weight = 0 },
+            ui:Button{ ID = "RefreshBtn", Text = "↺ Refresh", StyleSheet = STYLE_BTN_PRIMARY, Weight = 0 },
+        },
+
+        ui:HGroup{
+            Weight = 0, Spacing = 8,
+            ui:Label{ Text = "Sort by:", StyleSheet = STYLE_LABEL, Weight = 0 },
+            ui:ComboBox{ ID = "SortBy",  StyleSheet = STYLE_COMBOBOX, Weight = 1 },
+            ui:ComboBox{ ID = "SortDir", StyleSheet = STYLE_COMBOBOX, Weight = 0 },
+            ui:Button{ ID = "SortApplyBtn", Text = "Apply Sort", StyleSheet = STYLE_BTN_PRIMARY, Weight = 0 },
+            ui:Button{ ID = "ColumnsBtn",   Text = "⚙",  StyleSheet = STYLE_BTN_ICON,    Weight = 0 },
+        },
+
+        ui:Tree{
+            ID = "ClipTree",
+            Weight = 1,
+            StyleSheet = STYLE_TREE,
+            AlternatingRowColors = true,
+            SelectionMode = "ExtendedSelection",
+            RootIsDecorated = false,
+            UniformRowHeights = true,
+        },
+
+        ui:HGroup{
+            Weight = 0, Spacing = 6,
+            ui:Button{ ID = "MoveUp",   Text = "↑", StyleSheet = STYLE_BTN_MOVE, Weight = 0 },
+            ui:Button{ ID = "MoveDown", Text = "↓", StyleSheet = STYLE_BTN_MOVE, Weight = 0 },
+            ui:Label{ ID = "ClipCount", Text = "0 clips", StyleSheet = STYLE_STATUS, Weight = 1 },
+        },
+
+        ui:Label{ Text = "", StyleSheet = "QLabel { border-top: 1px solid #333; max-height: 2px; }", Weight = 0 },
+
+        ui:HGroup{
+            Weight = 0, Spacing = 6,
+            ui:Label{ Text = "RENAME:", StyleSheet = STYLE_SECTION, Weight = 0 },
+            ui:Button{ ID = "BtnReplace", Text = "Replace",  StyleSheet = STYLE_BTN_OP,      Checkable = true, Weight = 1 },
+            ui:Button{ ID = "BtnAdd",     Text = "Add Text", StyleSheet = STYLE_BTN_OP,      Checkable = true, Weight = 1 },
+            ui:Button{ ID = "BtnRemove",  Text = "Remove",   StyleSheet = STYLE_BTN_OP,      Checkable = true, Weight = 1 },
+            ui:Button{ ID = "BtnCustom",  Text = "Custom #", StyleSheet = STYLE_BTN_OP,      Checkable = true, Weight = 1 },
+            ui:Label{ Text = " ", Weight = 0 },
+            ui:Button{ ID = "BtnRestore", Text = "Restore",  StyleSheet = STYLE_BTN_RESTORE, Weight = 1 },
+        },
+
         ui:Stack{
-            ID = "Stack",
-            Weight = 1.0,
-            ui:VGroup{
-                ID = "ReplaceTab",
-                Weight = 1.0,
-                Spacing = 10,
-                ui:Label{ Text = "Find and replace parts of a clip/timeline name", StyleSheet = T_LABEL_STYLE, Alignment = { AlignLeft = true }, Weight = 0.1 },
-                ui:HGroup{
-                    Weight = 0.5,
-                    Spacing = 10,
-                    ui:Label{ Text = "Find:", StyleSheet = L_LABEL_STYLE, Weight = 0.3 },
-                    ui:LineEdit{ ID = "ReplaceFind", Weight = 1.0 },
+            ID = "PanelStack",
+            Weight = 0,
+
+            ui:VGroup{ ID = "PanelEmpty", Weight = 0 },
+
+            ui:VGroup{ ID = "PanelReplace", Weight = 0, Spacing = 6,
+                ui:HGroup{ Weight = 0, Spacing = 8,
+                    ui:Label{ Text = "Find:",    StyleSheet = STYLE_LABEL, Weight = 0, MinimumSize = {55,0} },
+                    ui:LineEdit{ ID = "ReplaceFind", StyleSheet = STYLE_LINE_EDIT, Weight = 1 },
                 },
-                ui:HGroup{
-                    Weight = 0.5,
-                    Spacing = 10,
-                    ui:Label{ Text = "Replace:", StyleSheet = L_LABEL_STYLE, Weight = 0.3 },
-                    ui:LineEdit{ ID = "ReplaceWith", Weight = 1.0 },
+                ui:HGroup{ Weight = 0, Spacing = 8,
+                    ui:Label{ Text = "Replace:", StyleSheet = STYLE_LABEL, Weight = 0, MinimumSize = {55,0} },
+                    ui:LineEdit{ ID = "ReplaceWith", StyleSheet = STYLE_LINE_EDIT, Weight = 1 },
                 },
-                ui:CheckBox{ ID = "ReplaceCaseSensitive", Text = "Case Sensitive", Checked = true, StyleSheet = CHECKBOX_STYLE },
-                ui:Button{ ID = "ReplaceApply", Text = "Apply", StyleSheet = PRIMARY_ACTION_BUTTON_STYLE, Alignment = { AlignHCenter = true } },
+                ui:HGroup{ Weight = 0, Spacing = 8,
+                    ui:CheckBox{ ID = "ReplaceCaseSensitive", Text = "Case Sensitive", Checked = true, StyleSheet = STYLE_CHECKBOX, Weight = 1 },
+                    ui:Button{   ID = "ReplaceApply", Text = "Apply", StyleSheet = STYLE_BTN_PRIMARY, Weight = 0 },
+                },
             },
-            ui:VGroup{
-                ID = "AddTab",
-                Weight = 1.0,
-                Spacing = 10,
-                ui:Label{ Text = "Use this function to add text to clip/timeline names", StyleSheet = T_LABEL_STYLE, Alignment = { AlignLeft = true }, Weight = 0.1 },
-                ui:HGroup{
-                    Weight = 0.5,
-                    Spacing = 10,
-                    ui:Label{ Text = "Text:", StyleSheet = L_LABEL_STYLE, Weight = 0.3},
-                    ui:LineEdit{ ID = "AddText", Weight = 1.0 },
+
+            ui:VGroup{ ID = "PanelAdd", Weight = 0, Spacing = 6,
+                ui:HGroup{ Weight = 0, Spacing = 8,
+                    ui:Label{ Text = "Text:",     StyleSheet = STYLE_LABEL, Weight = 0, MinimumSize = {55,0} },
+                    ui:LineEdit{ ID = "AddText",  StyleSheet = STYLE_LINE_EDIT, Weight = 1 },
+                    ui:Label{ Text = "Position:", StyleSheet = STYLE_LABEL, Weight = 0 },
+                    ui:ComboBox{ ID = "AddPosition", StyleSheet = STYLE_COMBOBOX, Weight = 0 },
                 },
-                ui:HGroup{
-                    Weight = 0.5,
-                    Spacing = 10,
-                    ui:Label{ Text = "Position:", StyleSheet = L_LABEL_STYLE, Weight = 0.3},
-                    ui:ComboBox{ ID = "AddPosition", StyleSheet = COMBOBOX_STYLE, Weight = 1.0 },
+                ui:HGroup{ Weight = 0, Spacing = 8,
+                    ui:CheckBox{ ID = "AddDate",    Text = "Add Date", StyleSheet = STYLE_CHECKBOX, Weight = 0 },
+                    ui:ComboBox{ ID = "DateFormat", StyleSheet = STYLE_COMBOBOX, Weight = 1 },
+                    ui:Button{   ID = "AddApply",   Text = "Apply", StyleSheet = STYLE_BTN_PRIMARY, Weight = 0 },
                 },
-                ui:HGroup{
-                    Weight = 0.5,
-                    Spacing = 10,
-                    ui:CheckBox{ ID = "AddDate", Text = "Add Date", Alignment = { AlignHCenter = true }, StyleSheet = CHECKBOX_STYLE },  
-                    ui:ComboBox{ ID = "DateFormat", StyleSheet = COMBOBOX_STYLE, Weight = 1.0 },
-                },
-                ui:Button{ ID = "AddApply", Text = "Apply", StyleSheet = PRIMARY_ACTION_BUTTON_STYLE, Alignment = { AlignHCenter = true } },
             },
-            ui:VGroup{
-                ID = "RemoveTab",
-                Weight = 1.0,
-                Spacing = 10,
-                ui:Label{ Text = "Use this function to remove text from clip/timeline names", StyleSheet = T_LABEL_STYLE, Alignment = { AlignLeft = true }, Weight = 0.1 },
-                ui:HGroup{
-                    Weight = 0.5,
-                    Spacing = 10,
-                    ui:Label{ Text = "Characters:", StyleSheet = L_LABEL_STYLE, Weight = 0.3},
-                    ui:LineEdit{ ID = "RemoveCount", Weight = 1.0 },
+
+            ui:VGroup{ ID = "PanelRemove", Weight = 0, Spacing = 6,
+                ui:HGroup{ Weight = 0, Spacing = 8,
+                    ui:Label{ Text = "Characters:", StyleSheet = STYLE_LABEL, Weight = 0, MinimumSize = {80,0} },
+                    ui:LineEdit{ ID = "RemoveCount", StyleSheet = STYLE_LINE_EDIT, Weight = 0, MinimumSize = {60,0}, MaximumSize = {80,30} },
+                    ui:Label{ Text = "From:", StyleSheet = STYLE_LABEL, Weight = 0 },
+                    ui:ComboBox{ ID = "RemoveFrom",  StyleSheet = STYLE_COMBOBOX, Weight = 0 },
+                    ui:HGap(0),
+                    ui:Button{ ID = "RemoveApply", Text = "Apply", StyleSheet = STYLE_BTN_PRIMARY, Weight = 0 },
                 },
-                ui:HGroup{
-                    Weight = 0.5,
-                    Spacing = 10,
-                    ui:Label{ Text = "From:", StyleSheet = L_LABEL_STYLE, Weight = 0.3},
-                    ui:ComboBox{ ID = "RemoveFrom", StyleSheet = COMBOBOX_STYLE, Weight = 1.0 },
-                },
-                ui.VGap(45),
-                ui:Button{ ID = "RemoveApply", Text = "Apply", StyleSheet = PRIMARY_ACTION_BUTTON_STYLE, Alignment = { AlignHCenter = true } },
             },
-            ui:VGroup{
-                ID = "CustomTab",
-                Weight = 1.0,
-                Spacing = 10,
-                ui:Label{ Text = "Use this option to create custom clip/timeline names", StyleSheet = T_LABEL_STYLE, Alignment = { AlignLeft = true }, Weight = 0.1 },
-                ui:HGroup{
-                    Weight = 0.5,
-                    Spacing = 10,
-                    ui:Label{ Text = "Name:", StyleSheet = L2_LABEL_STYLE, Weight = 0.3},
-                    ui:LineEdit{ ID = "CustomName", Weight = 1.0, Text = "Custom_" },
+
+            ui:VGroup{ ID = "PanelCustom", Weight = 0, Spacing = 6,
+                ui:HGroup{ Weight = 0, Spacing = 8,
+                    ui:Label{ Text = "Name:",   StyleSheet = STYLE_LABEL, Weight = 0, MinimumSize = {45,0} },
+                    ui:LineEdit{ ID = "CustomName",      StyleSheet = STYLE_LINE_EDIT, Text = "Custom_", Weight = 1 },
+                    ui:Label{ Text = "From:",   StyleSheet = STYLE_LABEL, Weight = 0 },
+                    ui:LineEdit{ ID = "CustomCountFrom", StyleSheet = STYLE_LINE_EDIT, Text = "1", Weight = 0, MinimumSize = {40,0}, MaximumSize = {50,30} },
+                    ui:Label{ Text = "Digits:", StyleSheet = STYLE_LABEL, Weight = 0 },
+                    ui:LineEdit{ ID = "CustomDigits",    StyleSheet = STYLE_LINE_EDIT, Text = "3", Weight = 0, MinimumSize = {40,0}, MaximumSize = {50,30} },
+                    ui:Label{ Text = "Step:",   StyleSheet = STYLE_LABEL, Weight = 0 },
+                    ui:LineEdit{ ID = "CustomStep",      StyleSheet = STYLE_LINE_EDIT, Text = "1", Weight = 0, MinimumSize = {40,0}, MaximumSize = {50,30} },
                 },
-                ui:HGroup{
-                    Weight = 0.5,
-                    Spacing = 10,
-                    ui:Label{ Text = "Count from:", StyleSheet = L2_LABEL_STYLE, Weight = 0.3},
-                    ui:LineEdit{ ID = "CustomCountFrom", Weight = 1.0, Text = "1" },
+                ui:HGroup{ Weight = 0, Spacing = 8,
+                    ui:Label{ Text = "Position:", StyleSheet = STYLE_LABEL, Weight = 0 },
+                    ui:CheckBox{ ID = "CustomAsPrefix", Text = "As prefix", StyleSheet = STYLE_CHECKBOX, Weight = 0 },
+                    ui:CheckBox{ ID = "CustomAsSuffix", Text = "As suffix", StyleSheet = STYLE_CHECKBOX, Weight = 0 },
+                    ui:HGap(0),
+                    ui:Button{ ID = "CustomApply", Text = "Apply", StyleSheet = STYLE_BTN_PRIMARY, Weight = 0 },
                 },
-                ui:HGroup{
-                    Weight = 0.5,
-                    Spacing = 10,
-                    ui:Label{ Text = "Digits:", StyleSheet = L2_LABEL_STYLE, Weight = 0.3},
-                    ui:LineEdit{ ID = "CustomDigits", Weight = 1.0, Text = "3" },
-                },
-                ui:HGroup{
-                    Weight = 0.5,
-                    Spacing = 10,
-                    ui:Label{ Text = "Step:", StyleSheet = L2_LABEL_STYLE, Weight = 0.3},
-                    ui:LineEdit{ ID = "CustomStep", Weight = 1.0, Text = "1" },
-                },
-                ui:HGroup{
-                    Weight = 0.5,
-                    Spacing = 10,
-                    ui:Label{ Text = "Position:", StyleSheet = L2_LABEL_STYLE, Weight = 0.6},
-                    ui:CheckBox{ ID = "CustomAsPrefix", Text = "As prefix", StyleSheet = CHECKBOX_STYLE },
-                    ui:CheckBox{ ID = "CustomAsSuffix", Text = "As suffix", StyleSheet = CHECKBOX_STYLE },
-                },
-                ui:Button{ ID = "CustomApply", Text = "Rename selected clips/timelines", StyleSheet = PRIMARY_ACTION_BUTTON_STYLE, Alignment = { AlignHCenter = true } },
-            },
-            ui:VGroup{
-                ID = "RestoreTab",
-                Weight = 1.0,
-                Spacing = 10,
-                ui:Label{ Text = "Use this option to restore original filenames.\n This option does not work for timelines", StyleSheet = T_LABEL_STYLE, Alignment = { AlignCenter = true }, Weight = 0.1 },
-                ui.VGap(30),
-                ui:Button{ ID = "RestoreApply", Text = "Restore", StyleSheet = SEC_ACTION_BUTTON_STYLE, Alignment = { AlignHCenter = true } },
-                ui.VGap(20),
-            },
-            ui:VGroup{
-                ID = "SettingsTab",
-                Weight = 1.0,
-                Spacing = 5,
-                ui:Label{ Text = "Adjust renaming settings to specify the scope of clips/timelines\n(selected, current bin, or all clips/timelines)", StyleSheet = T_LABEL_STYLE, Alignment = { AlignLeft = true }, Weight = 0.1 },
-                ui.VGap(25),
-                ui:HGroup{
-                    Weight = 0.5,
-                    Spacing = 10,
-                    ui:Label{ Text = "Apply To:", StyleSheet = L_LABEL_STYLE, Weight = 0.3},
-                    ui:ComboBox{ ID = "ApplyTo", StyleSheet = COMBOBOX_STYLE, Weight = 0.5 },
-                },
-                ui:HGroup{
-                    Weight = 0.5,
-                    Spacing = 5,
-                    ui:Label{ Text = " ", Weight = 2},
-                    ui:CheckBox{ ID = "IncludeSubfolders", Text = "Include Subfolders", Alignment = { AlignRight = true }, StyleSheet = CHECKBOX_STYLE},
-                },
-                ui:HGroup{
-                    Weight = 0.5,
-                    Spacing = 5,
-                    ui:Label{ Text = " ", Weight = 2},
-                    ui:CheckBox{ ID = "SkipTimelines", Text = "Skip Timelines", Alignment = { AlignRight = true }, StyleSheet = CHECKBOX_STYLE},
-                },
-                ui.VGap(45),
             },
         },
-        ui:Label{ ID = "Status", StyleSheet = STATUS_LABEL_STYLE, Alignment = { AlignCenter = true }, Weight = 0.1 },
+
+        ui:Label{ ID = "Status", Text = "Ready", StyleSheet = STYLE_STATUS, Alignment = { AlignLeft = true }, Weight = 0 },
     },
 })
 
--- Sets the minimum size and resizes the window
-win:SetMinimumSize(width, height)
-win:Resize({width, height})
-
--- Initializes UI items
+win:SetMinimumSize(WIN_W, COLLAPSED_HEIGHT)
+win:Resize({ WIN_W, COLLAPSED_HEIGHT })
 itm = win:GetItems()
-itm.Tabs:AddTab("Replace")
-itm.Tabs:AddTab("Add Text")
-itm.Tabs:AddTab("Remove")
-itm.Tabs:AddTab("Custom")
-itm.Tabs:AddTab("Restore")
-itm.Tabs:AddTab("Settings")
-itm.Stack.CurrentIndex = 0
 
--- Populates ComboBox items
-itm.AddPosition:AddItems({"Before", "After"})
-itm.RemoveFrom:AddItems({"Start", "End"})
-itm.ApplyTo:AddItems({"Selected Clips/Timelines", "Current Bin", "All Clips/Timelines in Media Pool"})
-itm.ApplyTo.CurrentIndex = 0
+-- ── Static ComboBox items ────────────────────────────
+itm.ApplyTo:AddItems({ "Selected Clips/Timelines", "Current Bin", "All Clips in Media Pool" })
+itm.SortDir:AddItems({ "A → Z", "Z → A" })
+itm.AddPosition:AddItems({ "Before", "After" })
+itm.RemoveFrom:AddItems({ "Start", "End" })
 itm.DateFormat:AddItems({
     "YYYY-MM-DD (2025-03-04)",
     "MM/DD/YYYY (03/04/2025)",
     "DD-MM-YYYY (04-03-2025)",
-    "Month DD, YYYY (March 04, 2025)"
+    "Month DD, YYYY (March 04, 2025)",
 })
-itm.DateFormat.CurrentIndex = 0
 
--- Counts the number of elements in a table
-function tableSize(tbl)
-    local count = 0
-    for _ in pairs(tbl) do count = count + 1 end
-    return count
-end
-local originalNames = {}
+-- ── SortBy: built from ALL_META ──────────────────────
+for _, m in ipairs(ALL_META) do itm.SortBy:AddItem(m.label) end
 
--- Retrieves all clips and timelines from a folder
-function getAllClips(folder)
-    if not folder or type(folder) ~= "userdata" then
-        return {}
-    end
-    local clips = folder:GetClips()
-    local subfolders = folder:GetSubFolderList()
-    local result = {}
-    for _, clip in pairs(clips) do
-        if type(clip) == "userdata" then
-            table.insert(result, clip)
-            originalNames[clip] = clip:GetClipProperty("Clip Name") or ""
-        end
-    end
-    if itm.IncludeSubfolders.Checked then
-        for _, subfolder in pairs(subfolders) do
-            local subClips = getAllClips(subfolder)
-            for _, clip in pairs(subClips) do
-                table.insert(result, clip)
-                originalNames[clip] = clip:GetClipProperty("Clip Name") or ""
-            end
-        end
-    end
-    table.sort(result, function(a, b)
-        local nameA = originalNames[a] or ""
-        local nameB = originalNames[b] or ""
-        return nameA:lower() < nameB:lower()
-    end)
-    return result
-end
+itm.PanelStack.CurrentIndex = 0
 
--- Gets the target clips or timelines based on settings
-function getTargetClips()
-    local mode = itm.ApplyTo.CurrentText
-    local clips = {}
-    if mode == "Selected Clips/Timelines" then
-        clips = mediaPool:GetSelectedClips()
-        if not clips then
-            itm.Status.Text = "No clips or timelines available"
-            return {}
-        end
-    elseif mode == "Current Bin" then
-        local folder = mediaPool:GetCurrentFolder()
-        if not folder or type(folder) ~= "userdata" then
-            itm.Status.Text = "No current bin available. Please select a bin in the Media Pool."
-            return {}
-        end
-        clips = getAllClips(folder)
-    elseif mode == "All Clips/Timelines in Media Pool" then
-        local rootFolder = mediaPool:GetRootFolder()
-        if not rootFolder or type(rootFolder) ~= "userdata" then
-            itm.Status.Text = "No media pool available. Please ensure clips or timelines are loaded."
-            return {}
-        end
-        clips = getAllClips(rootFolder)
-    end
-    local result = {}
-    local skipTimelines = itm.SkipTimelines.Checked
-    for _, clip in pairs(clips) do
-        if type(clip) == "userdata" then
-            if not skipTimelines or clip:GetClipProperty("Type") ~= "Timeline" then
-                table.insert(result, clip)
-            end
-        end
-    end
-    table.sort(result, function(a, b)
-        local nameA = a:GetClipProperty("Clip Name") or ""
-        local nameB = b:GetClipProperty("Clip Name") or ""
-        if nameA:match("^Custom_") and nameB:match("^Custom_") then
-            local numA = tonumber(nameA:match("Custom_(%d+)")) or 0
-            local numB = tonumber(nameB:match("Custom_(%d+)")) or 0
-            return numA < numB
-        end
-        return nameA:lower() < nameB:lower()
-    end)
-    return result
-end
+-- ================================================
+-- Column management
+-- ================================================
 
--- Renames a clip or timeline based on its type
-function renameItem(item, new_name)
-    if item:GetClipProperty("Type") == "Timeline" then
-        for i = 1, project:GetTimelineCount() do
-            local timeline = project:GetTimelineByIndex(i)
-            if timeline:GetName() == item:GetClipProperty("Clip Name") then
-                timeline:SetName(new_name)
-                debugPrint("Renamed timeline to: " .. new_name)
-                break
-            end
-        end
-    else
-        item:SetClipProperty("Clip Name", new_name)
-        debugPrint("Renamed clip to: " .. new_name)
+function applyColumns()
+    local headers = { "#" }
+    for _, ci in ipairs(activeColumns) do
+        table.insert(headers, ALL_META[ci].label)
+    end
+    itm.ClipTree.ColumnCount = #headers
+    itm.ClipTree:SetHeaderLabels(headers)
+    itm.ClipTree.ColumnWidth[0] = 36
+    local colW = math.floor((WIN_W - 56) / math.max(#activeColumns, 1))
+    for i = 1, #activeColumns do
+        itm.ClipTree.ColumnWidth[i] = colW
     end
 end
 
--- Handles tab switching in the UI
-function win.On.Tabs.CurrentChanged(ev)
-    itm.Stack.CurrentIndex = ev.Index
-    itm.Status.Text = "Switched to " .. itm.Tabs.TabText[ev.Index]
+applyColumns()
+
+-- ================================================
+-- Core helpers
+-- ================================================
+
+function setStatus(msg) itm.Status.Text = msg end
+
+function refreshTree()
+    itm.ClipTree:Clear()
+    for i, clip in ipairs(stagingClips) do
+        local row = itm.ClipTree:NewItem()
+        row.Text[0] = tostring(i)
+        for ci, metaIdx in ipairs(activeColumns) do
+            local ok, val = pcall(function()
+                return tostring(clip:GetClipProperty(ALL_META[metaIdx].prop) or "")
+            end)
+            row.Text[ci] = ok and val or ""
+        end
+        itm.ClipTree:AddTopLevelItem(row)
+    end
+    itm.ClipCount.Text = #stagingClips .. " clip" .. (#stagingClips == 1 and "" or "s") .. " loaded"
 end
 
--- Applies find-and-replace renaming to clips or timelines
-function win.On.ReplaceApply.Clicked(ev)
-    local clips = getTargetClips()
-    if not clips or #clips == 0 then
-        itm.Status.Text = "No clips or timelines available"
-        return
-    end
-    local find = itm.ReplaceFind.Text
-    local replace = itm.ReplaceWith.Text
-    local caseSensitive = itm.ReplaceCaseSensitive.Checked
-    local count = 0
-    
-    for _, clip in ipairs(clips) do
-        local old_name = clip:GetClipProperty("Clip Name")
-        local new_name
-        
-        if caseSensitive then
-            new_name = old_name:gsub(find, replace)
-        else
-            local lower_old = old_name:lower()
-            local lower_find = find:lower()
-            local pos = 1
-            local result = ""
-            
-            while pos <= #old_name do
-                local start, _ = lower_old:find(lower_find, pos, true)
-                if start then
-                    result = result .. old_name:sub(pos, start - 1)
-                    result = result .. replace
-                    pos = start + #lower_find
-                else
-                    result = result .. old_name:sub(pos)
-                    break
+function loadClips()
+    stagingClips  = {}
+    originalNames = {}
+    local skipTL = itm.SkipTimelines.Checked
+    local mode   = itm.ApplyTo.CurrentText
+
+    local function collect(folder)
+        if not folder or type(folder) ~= "userdata" then return end
+        local clips = folder:GetClips()
+        if clips then
+            for _, clip in pairs(clips) do
+                if type(clip) == "userdata" then
+                    if not skipTL or clip:GetClipProperty("Type") ~= "Timeline" then
+                        table.insert(stagingClips, clip)
+                        originalNames[clip] = clip:GetClipProperty("Clip Name") or ""
+                    end
                 end
             end
-            new_name = result ~= "" and result or old_name
         end
-        
-        if new_name ~= old_name then
-            renameItem(clip, new_name)
-            count = count + 1
+        if itm.IncludeSubfolders.Checked then
+            local subs = folder:GetSubFolderList()
+            if subs then
+                for _, sub in pairs(subs) do collect(sub) end
+            end
         end
     end
-    if count > 0 then
-        itm.Status.Text = "Renamed " .. count .. " clips/timelines"
+
+    if mode == "Selected Clips/Timelines" then
+        local sel = mediaPool:GetSelectedClips()
+        if sel then
+            for _, clip in pairs(sel) do
+                if type(clip) == "userdata" then
+                    if not skipTL or clip:GetClipProperty("Type") ~= "Timeline" then
+                        table.insert(stagingClips, clip)
+                        originalNames[clip] = clip:GetClipProperty("Clip Name") or ""
+                    end
+                end
+            end
+        end
+    elseif mode == "Current Bin" then
+        collect(mediaPool:GetCurrentFolder())
     else
-        itm.Status.Text = "No matches found for replacement"
+        collect(mediaPool:GetRootFolder())
+    end
+
+    applySortToStaging()
+    refreshTree()
+    setStatus(#stagingClips .. " clips loaded")
+end
+
+-- Parse Resolve date string "Thu Feb 5 2026 21:04:47" -> sortable number (Unix-like)
+-- Returns nil if the string doesn't match the expected format.
+local MONTH_NUM = {
+    Jan=1, Feb=2, Mar=3, Apr=4,  May=5,  Jun=6,
+    Jul=7, Aug=8, Sep=9, Oct=10, Nov=11, Dec=12,
+}
+function parseDateKey(s)
+    -- Normalise double spaces (Date Modified uses "Jun  3" for single-digit days)
+    local n = s:gsub("%s+", " ")
+
+    -- Format 1: "Sat Nov 2 2024 13:58:11"  (Date Added, Date Created)
+    local mon, day, year, h, m, sec =
+        n:match("^%a+ (%a+) (%d+) (%d%d%d%d) (%d+):(%d+):(%d+)")
+
+    if not mon then
+        -- Format 2: "Fri Jun 3 18:52:23 2022"  (Date Modified)
+        mon, day, h, m, sec, year =
+            n:match("^%a+ (%a+) (%d+) (%d+):(%d+):(%d+) (%d%d%d%d)")
+    end
+
+    if not mon then return nil end
+    local mn = MONTH_NUM[mon]
+    if not mn then return nil end
+    return tonumber(string.format("%04d%02d%02d%02d%02d%02d",
+        year, mn, day, h, m, sec))
+end
+
+local DATE_PROPS = { ["Date Added"] = true, ["Date Created"] = true, ["Date Modified"] = true }
+
+function applySortToStaging()
+    local byLabel = itm.SortBy.CurrentText
+    local asc     = (itm.SortDir.CurrentText == "A → Z")
+
+    -- Find the property for the selected sort label
+    local prop = "Clip Name"
+    for _, m in ipairs(ALL_META) do
+        if m.label == byLabel then prop = m.prop; break end
+    end
+
+    local isDate = DATE_PROPS[prop] == true
+
+    debugPrint("Sort by: " .. prop .. " asc=" .. tostring(asc) .. " isDate=" .. tostring(isDate))
+
+    -- Pre-compute sort keys safely outside the comparator.
+    -- For date fields: numeric key (or 0 on parse failure).
+    -- For other fields: lowercase string.
+    local keys = {}
+    for i, clip in ipairs(stagingClips) do
+        local ok, raw = pcall(function()
+            return tostring(clip:GetClipProperty(prop) or "")
+        end)
+        raw = ok and raw or ""
+        if isDate then
+            keys[i] = parseDateKey(raw) or 0
+        else
+            keys[i] = raw:lower()
+        end
+        debugPrint("  [" .. i .. "] key=" .. tostring(keys[i]))
+    end
+
+    -- Sort an index array (keeps comparator simple and type-safe)
+    local order = {}
+    for i = 1, #stagingClips do order[i] = i end
+
+    table.sort(order, function(a, b)
+        local ka, kb = keys[a], keys[b]
+        if ka == kb then return a < b end      -- stable tie-break
+        if asc then return ka < kb else return ka > kb end
+    end)
+
+    -- Rebuild stagingClips in-place
+    local sorted = {}
+    for _, i in ipairs(order) do sorted[#sorted + 1] = stagingClips[i] end
+    for i = 1, #sorted do stagingClips[i] = sorted[i] end
+    for i = #sorted + 1, #stagingClips do stagingClips[i] = nil end
+end
+
+function renameItem(clip, newName)
+    if clip:GetClipProperty("Type") == "Timeline" then
+        for i = 1, project:GetTimelineCount() do
+            local tl = project:GetTimelineByIndex(i)
+            if tl:GetName() == clip:GetClipProperty("Clip Name") then
+                tl:SetName(newName); break
+            end
+        end
+    else
+        clip:SetClipProperty("Clip Name", newName)
     end
 end
 
--- Adds text or date to clip/timeline names
-function win.On.AddApply.Clicked(ev)
-    local clips = getTargetClips()
-    if not clips or #clips == 0 then
-        itm.Status.Text = "No clips or timelines available"
-        return
+function getSelectedIndices()
+    local indices = {}
+    for i = 0, itm.ClipTree:TopLevelItemCount() - 1 do
+        local item = itm.ClipTree:TopLevelItem(i)
+        if item and item.Selected then table.insert(indices, i + 1) end
     end
-    local text = itm.AddText.Text
-    local position = itm.AddPosition.CurrentText
+    return indices
+end
+
+function getSelectedIndex()
+    return getSelectedIndices()[1]
+end
+
+-- ================================================
+-- Columns settings window
+-- ================================================
+function openColumnsWindow()
+    -- Build active set for quick lookup
+    local activeSet = {}
+    for _, ci in ipairs(activeColumns) do activeSet[ci] = true end
+
+    local cw = disp:AddWindow({
+        ID = "ColWin",
+        WindowTitle = "Configure Columns",
+        MinimumSize = { 300, 460 },
+
+        ui:VGroup{
+            Spacing = 8,
+            ui:Label{
+                Text = "Select which metadata fields to show as columns.\nClick a row to toggle it on/off.",
+                StyleSheet = STYLE_STATUS,
+                Weight = 0,
+            },
+            ui:Tree{
+                ID = "ColTree",
+                Weight = 1,
+                StyleSheet = STYLE_TREE,
+                RootIsDecorated = false,
+                UniformRowHeights = true,
+                SelectionMode = "NoSelection",
+            },
+            ui:HGroup{
+                Weight = 0, Spacing = 8,
+                ui:Button{ ID = "ColOK",     Text = "Apply",  StyleSheet = STYLE_BTN_PRIMARY, Weight = 1 },
+                ui:Button{ ID = "ColCancel", Text = "Cancel", StyleSheet = STYLE_BTN_RESTORE, Weight = 1 },
+            },
+        },
+    })
+
+    local cItm = cw:GetItems()
+    cItm.ColTree.ColumnCount = 2
+    cItm.ColTree:SetHeaderLabels({ "✓", "Field" })
+    cItm.ColTree.ColumnWidth[0] = 32
+    cItm.ColTree.ColumnWidth[1] = 220
+
+    for i, m in ipairs(ALL_META) do
+        local row = cItm.ColTree:NewItem()
+        row.Text[0] = activeSet[i] and "✓" or ""
+        row.Text[1] = m.label
+        cItm.ColTree:AddTopLevelItem(row)
+    end
+
+    function cw.On.ColTree.ItemClicked(ev)
+        if ev.item then
+            ev.item.Text[0] = (ev.item.Text[0] == "✓") and "" or "✓"
+        end
+    end
+
+    function cw.On.ColOK.Clicked(ev)
+        local newCols = {}
+        for i = 0, cItm.ColTree:TopLevelItemCount() - 1 do
+            local row = cItm.ColTree:TopLevelItem(i)
+            if row and row.Text[0] == "✓" then
+                table.insert(newCols, i + 1)
+            end
+        end
+        if #newCols == 0 then newCols = { 1 } end
+        activeColumns = newCols
+        applyColumns()
+        refreshTree()
+        disp:ExitLoop()
+    end
+
+    function cw.On.ColCancel.Clicked(ev) disp:ExitLoop() end
+    function cw.On.ColWin.Close(ev)      disp:ExitLoop() end
+
+    cw:Show()
+    disp:RunLoop()
+    cw:Hide()
+end
+
+-- ================================================
+-- Toggle expandable panel
+-- ================================================
+function togglePanel(panelIndex, btnId)
+    local buttons = { "BtnReplace", "BtnAdd", "BtnRemove", "BtnCustom" }
+    if activePanel == btnId then
+        activePanel = nil
+        itm.PanelStack.CurrentIndex = 0
+        win:Resize({ WIN_W, COLLAPSED_HEIGHT })
+    else
+        activePanel = btnId
+        itm.PanelStack.CurrentIndex = panelIndex
+        win:Resize({ WIN_W, COLLAPSED_HEIGHT + PANEL_HEIGHT })
+    end
+    for _, id in ipairs(buttons) do itm[id].Checked = (id == activePanel) end
+end
+
+-- ================================================
+-- Event handlers
+-- ================================================
+
+function win.On.RefreshBtn.Clicked(ev)  loadClips() end
+function win.On.ColumnsBtn.Clicked(ev)  openColumnsWindow() end
+
+function win.On.SortApplyBtn.Clicked(ev)
+    if #stagingClips == 0 then setStatus("No clips loaded"); return end
+    applySortToStaging()
+    refreshTree()
+    setStatus("Sorted by " .. itm.SortBy.CurrentText .. " (" .. itm.SortDir.CurrentText .. ")")
+end
+
+function win.On.MoveUp.Clicked(ev)
+    local indices = getSelectedIndices()
+    if #indices == 0 or indices[1] <= 1 then return end
+    for _, idx in ipairs(indices) do
+        stagingClips[idx], stagingClips[idx-1] = stagingClips[idx-1], stagingClips[idx]
+    end
+    refreshTree()
+    for _, idx in ipairs(indices) do
+        local item = itm.ClipTree:TopLevelItem(idx - 2)
+        if item then item.Selected = true end
+    end
+end
+
+function win.On.MoveDown.Clicked(ev)
+    local indices = getSelectedIndices()
+    if #indices == 0 or indices[#indices] >= #stagingClips then return end
+    for i = #indices, 1, -1 do
+        local idx = indices[i]
+        stagingClips[idx], stagingClips[idx+1] = stagingClips[idx+1], stagingClips[idx]
+    end
+    refreshTree()
+    for _, idx in ipairs(indices) do
+        local item = itm.ClipTree:TopLevelItem(idx)
+        if item then item.Selected = true end
+    end
+end
+
+function win.On.BtnReplace.Clicked(ev) togglePanel(1, "BtnReplace") end
+function win.On.BtnAdd.Clicked(ev)     togglePanel(2, "BtnAdd")     end
+function win.On.BtnRemove.Clicked(ev)  togglePanel(3, "BtnRemove")  end
+function win.On.BtnCustom.Clicked(ev)  togglePanel(4, "BtnCustom")  end
+
+function win.On.BtnRestore.Clicked(ev)
+    if #stagingClips == 0 then setStatus("No clips loaded"); return end
+    local count = 0
+    for _, clip in ipairs(stagingClips) do
+        local orig = clip:GetClipProperty("Type") == "Timeline"
+            and (originalNames[clip] or clip:GetClipProperty("Clip Name"))
+            or  clip:GetClipProperty("File Name")
+        if orig and orig ~= "" then renameItem(clip, orig); count = count + 1 end
+    end
+    refreshTree()
+    setStatus("Restored " .. count .. " clips to original names")
+end
+
+function win.On.ReplaceApply.Clicked(ev)
+    if #stagingClips == 0 then setStatus("No clips loaded"); return end
+    local find = itm.ReplaceFind.Text
+    local repl = itm.ReplaceWith.Text
+    local cs   = itm.ReplaceCaseSensitive.Checked
+    local count = 0
+    for _, clip in ipairs(stagingClips) do
+        local old = clip:GetClipProperty("Clip Name")
+        local new
+        if cs then
+            new = old:gsub(find, repl)
+        else
+            local lOld, lFind = old:lower(), find:lower()
+            local pos, res = 1, ""
+            while pos <= #old do
+                local s = lOld:find(lFind, pos, true)
+                if s then res = res .. old:sub(pos, s-1) .. repl; pos = s + #lFind
+                else res = res .. old:sub(pos); break end
+            end
+            new = (res ~= "") and res or old
+        end
+        if new ~= old then renameItem(clip, new); count = count + 1 end
+    end
+    refreshTree()
+    setStatus(count > 0 and ("Replaced in " .. count .. " clips") or "No matches found")
+end
+
+function win.On.AddApply.Clicked(ev)
+    if #stagingClips == 0 then setStatus("No clips loaded"); return end
+    local text    = itm.AddText.Text
+    local pos     = itm.AddPosition.CurrentText
     local addDate = itm.AddDate.Checked
     local dateStr = ""
     if addDate then
-        local format = itm.DateFormat.CurrentText
-        if format == "YYYY-MM-DD (2025-03-04)" then
-            dateStr = os.date("%Y-%m-%d")
-        elseif format == "MM/DD/YYYY (03/04/2025)" then
-            dateStr = os.date("%m/%d/%Y")
-        elseif format == "DD-MM-YYYY (04-03-2025)" then
-            dateStr = os.date("%d-%m-%Y")
-        elseif format == "Month DD, YYYY (March 04, 2025)" then
-            dateStr = os.date("%B %d, %Y")
-        end
+        local fmt = itm.DateFormat.CurrentText
+        if fmt:find("YYYY%-MM%-DD") then     dateStr = os.date("%Y-%m-%d")
+        elseif fmt:find("MM/DD/YYYY") then   dateStr = os.date("%m/%d/%Y")
+        elseif fmt:find("DD%-MM%-YYYY") then dateStr = os.date("%d-%m-%Y")
+        else                                  dateStr = os.date("%B %d, %Y") end
     end
+    local extra = (text ~= "" and dateStr ~= "") and (text .. "_" .. dateStr)
+               or (text ~= "" and text)
+               or (dateStr ~= "" and dateStr)
+               or nil
+    if not extra then setStatus("Nothing to add"); return end
     local count = 0
-    for _, clip in ipairs(clips) do
-        local old_name = clip:GetClipProperty("Clip Name")
-        local new_name
-        
-        if addDate and text ~= "" then
-            if position == "Before" then
-                new_name = dateStr .. "_" .. text .. "_" .. old_name
-            else
-                new_name = old_name .. "_" .. text .. "_" .. dateStr
-            end
-        elseif addDate and text == "" then
-            if position == "Before" then
-                new_name = dateStr .. "_" .. old_name
-            else
-                new_name = old_name .. "_" .. dateStr
-            end
-        elseif not addDate and text ~= "" then
-            if position == "Before" then
-                new_name = text .. "_" .. old_name
-            else
-                new_name = old_name .. "_" .. text
-            end
-        else
-            new_name = old_name
-        end
-        
-        renameItem(clip, new_name)
-        count = count + 1
+    for _, clip in ipairs(stagingClips) do
+        local old = clip:GetClipProperty("Clip Name")
+        local new = pos == "Before" and (extra .. "_" .. old) or (old .. "_" .. extra)
+        renameItem(clip, new); count = count + 1
     end
-    itm.Status.Text = "Renamed " .. count .. " clips/timelines"
+    refreshTree()
+    setStatus("Added text to " .. count .. " clips")
 end
 
--- Removes characters from clip/timeline names
 function win.On.RemoveApply.Clicked(ev)
-    local clips = getTargetClips()
-    if not clips or #clips == 0 then
-        itm.Status.Text = "No clips or timelines available"
-        return
-    end
-    local count = tonumber(itm.RemoveCount.Text) or 0
+    if #stagingClips == 0 then setStatus("No clips loaded"); return end
+    local n    = tonumber(itm.RemoveCount.Text) or 0
     local from = itm.RemoveFrom.CurrentText
-    local renamed = 0
-    for _, clip in ipairs(clips) do
-        local old_name = clip:GetClipProperty("Clip Name")
-        local new_name = old_name
-        if count > 0 and count <= #old_name then
-            new_name = from == "Start" and old_name:sub(count + 1) or old_name:sub(1, -count - 1)
-            renameItem(clip, new_name)
-            renamed = renamed + 1
+    local count = 0
+    for _, clip in ipairs(stagingClips) do
+        local old = clip:GetClipProperty("Clip Name")
+        if n > 0 and n <= #old then
+            local new = from == "Start" and old:sub(n+1) or old:sub(1, -n-1)
+            renameItem(clip, new); count = count + 1
         end
     end
-    itm.Status.Text = "Renamed " .. renamed .. " clips/timelines"
+    refreshTree()
+    setStatus("Removed characters from " .. count .. " clips")
 end
 
--- Applies custom naming with sequential numbering
 function win.On.CustomApply.Clicked(ev)
-    local clips = getTargetClips()
-    if not clips or #clips == 0 then
-        itm.Status.Text = "No clips or timelines available"
-        return
-    end
-    local name = itm.CustomName.Text or "Custom_"
-    local startCount = tonumber(itm.CustomCountFrom.Text) or 1
-    local digits = tonumber(itm.CustomDigits.Text) or 3
-    local step = tonumber(itm.CustomStep.Text) or 1
+    if #stagingClips == 0 then setStatus("No clips loaded"); return end
+    local name     = itm.CustomName.Text ~= "" and itm.CustomName.Text or "Custom_"
+    local startNum = tonumber(itm.CustomCountFrom.Text) or 1
+    local digits   = tonumber(itm.CustomDigits.Text) or 3
+    local step     = tonumber(itm.CustomStep.Text) or 1
     local asPrefix = itm.CustomAsPrefix.Checked
     local asSuffix = itm.CustomAsSuffix.Checked
-    local count = 0
-
-    local formatStr = "%0" .. digits .. "d"
-    for i, clip in ipairs(clips) do
-        local currentNumber = startCount + (i - 1) * step
-        local numberStr = string.format(formatStr, currentNumber)
-        local old_name = originalNames[clip] or clip:GetClipProperty("Clip Name")
-        local new_name
-        if not asPrefix and not asSuffix then
-            new_name = name .. numberStr
-        else
-            new_name = asSuffix and (old_name .. "_" .. name .. numberStr) or (name .. numberStr .. "_" .. old_name)
-        end
-        renameItem(clip, new_name)
-        count = count + 1
+    local fmt      = "%0" .. digits .. "d"
+    for i, clip in ipairs(stagingClips) do
+        local numStr = string.format(fmt, startNum + (i-1) * step)
+        local old    = originalNames[clip] or clip:GetClipProperty("Clip Name")
+        local new
+        if not asPrefix and not asSuffix then new = name .. numStr
+        elseif asSuffix then new = old .. "_" .. name .. numStr
+        else new = name .. numStr .. "_" .. old end
+        renameItem(clip, new)
     end
-    itm.Status.Text = "Renamed " .. count .. " clips/timelines with custom format"
+    refreshTree()
+    setStatus("Renamed " .. #stagingClips .. " clips with custom format")
 end
 
--- Restores original clip or timeline names
-function win.On.RestoreApply.Clicked(ev)
-    local clips = getTargetClips()
-    if not clips or #clips == 0 then
-        itm.Status.Text = "No clips or timelines available"
-        return
-    end
-    local count = 0
-    for _, clip in ipairs(clips) do
-        local original_name = clip:GetClipProperty("Type") == "Timeline" and (originalNames[clip] or clip:GetClipProperty("Clip Name")) or clip:GetClipProperty("File Name")
-        if original_name and original_name ~= "" then
-            renameItem(clip, original_name)
-            count = count + 1
-        end
-    end
-    itm.Status.Text = "Restored " .. count .. " clips/timelines to original names"
-end
+function win.On.BRWin.Close(ev) disp:ExitLoop() end
 
--- Closes the window and exits the UI loop
-function win.On.BatchRenameWin.Close(ev)
-    disp:ExitLoop()
-end
-
--- Shows the window and runs the UI loop
+-- ================================================
+-- Init
+-- ================================================
+loadClips()
 win:Show()
 disp:RunLoop()
 win:Hide()
