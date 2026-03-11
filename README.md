@@ -10,7 +10,7 @@ Apply to selected clips, current bin, or all clips. **In-UI clip list**: sort by
 
 ## Requirements
 
-- DaVinci Resolve 18+
+- DaVinci Resolve 20+ (Studio Version)
 - Open project with Media Pool
 
 ## Installation
